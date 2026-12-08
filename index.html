@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Apna Gadget Store</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 16px; background: #f4f6f9; color: #1e293b; }
+    .container { max-width: 1000px; margin: auto; display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+    @media (max-width: 768px) { .container { grid-template-columns: 1fr; } }
+    
+    h1, h2 { margin-top: 0; }
+    .catalogue { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; }
+    .card { background: #fff; padding: 14px; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.06); display: flex; flex-direction: column; justify-content: space-between; }
+    .badge { font-size: 0.75rem; background: #e0e7ff; color: #3730a3; padding: 3px 8px; border-radius: 12px; align-self: flex-start; font-weight: 600; }
+    .price { font-weight: 700; font-size: 1.1rem; margin: 10px 0; color: #0f172a; }
+    
+    button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; font-weight: 600; transition: 0.2s; }
+    .btn-primary { background: #4f46e5; color: #fff; width: 100%; }
+    .btn-primary:hover { background: #4338ca; }
+    .btn-qty { background: #e2e8f0; padding: 4px 10px; }
+    .btn-remove { background: #fee2e2; color: #dc2626; padding: 4px 8px; font-size: 0.8rem; }
+
+    .cart-panel { background: #fff; padding: 18px; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.06); height: fit-content; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid #e2e8f0; }
+    .summary-row { display: flex; justify-content: space-between; margin: 6px 0; }
+    .grand-total { font-weight: 700; font-size: 1.15rem; border-top: 2px solid #cbd5e1; padding-top: 8px; }
+
+    dialog { border: none; border-radius: 12px; padding: 22px; max-width: 400px; width: 90%; box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
+    dialog::backdrop { background: rgba(15, 23, 42, 0.5); }
+    .demo-banner { background: #fef3c7; color: #92400e; padding: 8px 12px; border-radius: 6px; font-size: 0.85rem; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <!-- Product Catalogue -->
+    <section>
+      <h1>Apna Gadget Store</h1>
+      <div id="product-grid" class="catalogue"></div>
+    </section>
+
+    <!-- Shopping Cart -->
+    <aside class="cart-panel">
+      <h2>Your Cart</h2>
+      <div id="cart-container"></div>
+    </aside>
+  </div>
+
+  <!-- Checkout Preview Dialog -->
+  <dialog id="checkout-modal">
+    <h2>Order Summary</h2>
+    <div class="demo-banner">⚠️ Demonstration Only: No real payment is processed.</div>
+    <div id="modal-details"></div>
+    <button class="btn-primary" style="margin-top: 16px;" onclick="closeCheckout()">Close Preview</button>
+  </dialog>
+
+  <script>
+    // 1. Product Data Array (8 made-up items, prices stored as numbers)
+    const storeItems = [
+      { id: 101, name: "Wireless Mouse", price: 699, category: "Accessories" },
+      { id: 102, name: "Mechanical Keyboard", price: 2499, category: "Peripherals" },
+      { id: 103, name: "USB-C Hub", price: 1199, category: "Adapters" },
+      { id: 104, name: "Laptop Stand", price: 899, category: "Ergonomics" },
+      { id: 105, name: "Webcam 1080p", price: 1599, category: "Video" },
+      { id: 106, name: "Desk Mat XL", price: 450, category: "Workspace" },
+      { id: 107, name: "Braided Charging Cable", price: 299, category: "Cables" },
+      { id: 108, name: "Screen Cleaning Kit", price: 199, category: "Care" }
+    ];
+
+    // 2. Cart State (persisted in localStorage)
+    let basket = JSON.parse(localStorage.getItem("apna_store_cart")) || {};
+
+    // Helper: Format currency in INR
+    const formatINR = (amount) => amount.toLocaleString("en-IN", { style: "currency", currency: "INR" });
+
+    // 3. Render Catalogue Dynamically
+    function renderCatalogue() {
+      const grid = document.getElementById("product-grid");
+      grid.innerHTML = storeItems.map(item => `
+        <div class="card">
+          <div>
+            <span class="badge">${item.category}</span>
+            <h3>${item.name}</h3>
+          </div>
+          <div>
+            <div class="price">${formatINR(item.price)}</div>
+            <button class="btn-primary" data-id="${item.id}" onclick="addToCart(${item.id})">Add to Cart</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    // 4. Cart Management Functions
+    function syncStorage() {
+      localStorage.setItem("apna_store_cart", JSON.stringify(basket));
+      renderCart();
+    }
+
+    function addToCart(id) {
+      basket[id] = (basket[id] || 0) + 1;
+      syncStorage();
+    }
+
+    function changeQuantity(id, delta) {
+      if (!basket[id]) return;
+      basket[id] += delta;
+      if (basket[id] <= 0) delete basket[id];
+      syncStorage();
+    }
+
+    function removeItem(id) {
+      delete basket[id];
+      syncStorage();
+    }
+
+    // 5. Calculate Totals using reduce()
+    function calculateTotals() {
+      const itemIds = Object.keys(basket);
+      const subtotal = itemIds.reduce((acc, id) => {
+        const product = storeItems.find(p => p.id === Number(id));
+        return product ? acc + (product.price * basket[id]) : acc;
+      }, 0);
+
+      // Delivery rule: ₹50 fee if subtotal is between ₹1 and ₹999; Free above ₹1,000
+      const delivery = subtotal > 0 && subtotal < 1000 ? 50 : 0;
+      return { subtotal, delivery, grandTotal: subtotal + delivery };
+    }
+
+    // 6. Render Cart Table
+    function renderCart() {
+      const container = document.getElementById("cart-container");
+      const itemIds = Object.keys(basket);
+
+      if (itemIds.length === 0) {
+        container.innerHTML = `<p style="color: #64748b;">Your cart is empty. Add items from the catalogue to begin!</p>`;
+        return;
+      }
+
+      const rows = itemIds.map(id => {
+        const product = storeItems.find(p => p.id === Number(id));
+        const qty = basket[id];
+        const lineTotal = product.price * qty;
+        return `
+          <tr>
+            <td>${product.name}</td>
+            <td>
+              <button class="btn-qty" onclick="changeQuantity(${product.id}, -1)">-</button>
+              <span style="margin: 0 6px;">${qty}</span>
+              <button class="btn-qty" onclick="changeQuantity(${product.id}, 1)">+</button>
+            </td>
+            <td>${formatINR(lineTotal)}</td>
+            <td><button class="btn-remove" onclick="removeItem(${product.id})">✕</button></td>
+          </tr>
+        `;
+      }).join("");
+
+      const { subtotal, delivery, grandTotal } = calculateTotals();
+
+      container.innerHTML = `
+        <table>
+          <thead>
+            <tr><th>Item</th><th>Qty</th><th>Total</th><th></th></tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <div class="summary-row"><span>Subtotal:</span><span>${formatINR(subtotal)}</span></div>
+        <div class="summary-row"><span>Delivery:</span><span>${delivery === 0 ? "FREE" : formatINR(delivery)}</span></div>
+        <div class="summary-row grand-total"><span>Grand Total:</span><span>${formatINR(grandTotal)}</span></div>
+        <button class="btn-primary" style="margin-top: 14px;" onclick="openCheckout()">Checkout Preview</button>
+      `;
+    }
+
+    // 7. Modal Checkout Preview
+    function openCheckout() {
+      const { subtotal, delivery, grandTotal } = calculateTotals();
+      const totalCount = Object.values(basket).reduce((a, b) => a + b, 0);
+      
+      document.getElementById("modal-details").innerHTML = `
+        <p><strong>Total Items:</strong> ${totalCount}</p>
+        <p><strong>Subtotal:</strong> ${formatINR(subtotal)}</p>
+        <p><strong>Delivery Fee:</strong> ${delivery === 0 ? "FREE" : formatINR(delivery)}</p>
+        <p style="font-size: 1.1rem;"><strong>Amount Payable:</strong> ${formatINR(grandTotal)}</p>
+      `;
+      document.getElementById("checkout-modal").showModal();
+    }
+
+    function closeCheckout() {
+      document.getElementById("checkout-modal").close();
+    }
+
+    // Initialize App
+    renderCatalogue();
+    renderCart();
+  </script>
+</body>
+  </html>
+  
